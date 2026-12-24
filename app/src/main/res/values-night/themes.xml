@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Crest" parent="android:Theme.Material.NoActionBar" />
+</resources>
