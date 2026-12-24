@@ -5,6 +5,7 @@ import com.anurag.crest.Phase
 import com.anurag.crest.Sport
 import com.anurag.crest.Team
 import org.json.JSONObject
+import java.net.URLDecoder
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -76,7 +77,10 @@ class F1(private val net: Net) {
         private fun table(json: String, list: String) = JSONObject(json).getJSONObject("MRData")
             .getJSONObject("StandingsTable").objects("StandingsLists").firstOrNull()?.objects(list).orEmpty()
 
-        private fun team(c: JSONObject) = Team("f1:" + c.getString("constructorId"), c.getString("name"))
+        private fun team(c: JSONObject) = Team(
+            "f1:" + c.getString("constructorId"), c.getString("name").removeSuffix(" F1 Team"),
+            c.text("url")?.takeIf { "/wiki/" in it }?.let { "wiki:" + URLDecoder.decode(it.substringAfter("/wiki/"), "UTF-8").replace('_', ' ') },
+        )
         private fun driver(d: JSONObject) = d.getString("givenName") + " " + d.getString("familyName")
 
         fun parseDrivers(json: String) = table(json, "DriverStandings").map {
@@ -104,7 +108,7 @@ class F1(private val net: Net) {
             })
         }
 
-        fun events(weekends: List<Weekend>, last: RaceResult?, teams: Set<String>, now: Instant): List<Event> =
+        fun events(weekends: List<Weekend>, last: RaceResult?, now: Instant): List<Event> =
             weekends.flatMap { w ->
                 w.sessions.map { s ->
                     val phase = when {
@@ -117,7 +121,7 @@ class F1(private val net: Net) {
                         id = "f1:${s.start}", sport = Sport.F1, start = s.start, phase = phase,
                         league = "Formula 1", title = "${w.name} Grand Prix",
                         detail = if (winner != null) "${winner.name} won" else s.name,
-                        follows = teams, major = !s.name.startsWith("Practice"),
+                        major = !s.name.startsWith("Practice"),
                     )
                 }
             }

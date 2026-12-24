@@ -1,178 +1,191 @@
 package com.anurag.crest.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.network.HttpException
+import com.anurag.crest.Blocks
+import com.anurag.crest.CrestModel
 import com.anurag.crest.Event
-import com.anurag.crest.Liveries
 import com.anurag.crest.NEEDS_KEY
-import com.anurag.crest.Pattern
 import com.anurag.crest.Phase
 import com.anurag.crest.Sport
+import com.anurag.crest.Team
+import com.anurag.crest.data.Chess
 import com.anurag.crest.data.KEY_REJECTED
-import java.time.Instant
-import kotlin.math.cos
-import kotlin.math.sin
+import com.anurag.crest.moment
+import com.anurag.crest.relative
+import com.anurag.crest.day
+import kotlinx.coroutines.CancellationException
 
-/** A team's shield, drawn on a 40 by 46 grid from its colors. */
+val Edge = 24.dp
+
+/** Loads something for one screen. Null means still loading. */
 @Composable
-fun Shield(id: String, width: Dp, modifier: Modifier = Modifier) {
-    val livery = Liveries.of(id)
-    Canvas(modifier.size(width, width * 1.15f)) {
-        scale(size.width / 40f, size.height / 46f, Offset.Zero) {
-            val outline = Path().apply {
-                moveTo(2f, 2f); lineTo(38f, 2f); lineTo(38f, 23f)
-                cubicTo(38f, 34f, 30f, 40f, 20f, 44f); cubicTo(10f, 40f, 2f, 34f, 2f, 23f); close()
-            }
-            val charge = Color(livery.charge)
-            fun poly(vararg p: Float) = drawPath(Path().apply {
-                moveTo(p[0], p[1]); for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1]); close()
-            }, charge)
-            clipPath(outline) {
-                drawRect(Color(livery.field), size = Size(40f, 46f))
-                when (livery.pattern) {
-                    Pattern.Pale -> poly(20f, 0f, 40f, 0f, 40f, 46f, 20f, 46f)
-                    Pattern.Fess -> poly(0f, 15f, 40f, 15f, 40f, 27f, 0f, 27f)
-                    Pattern.Sash -> poly(0f, 0f, 13f, 0f, 40f, 32f, 40f, 46f, 33f, 46f, 0f, 10f)
-                    Pattern.Chevron -> poly(0f, 32f, 20f, 14f, 40f, 32f, 40f, 43f, 20f, 25f, 0f, 43f)
-                    Pattern.Stripes -> for (x in listOf(5f, 17f, 29f)) poly(x, 0f, x + 6, 0f, x + 6, 46f, x, 46f)
-                    Pattern.Quarters -> { poly(20f, 0f, 40f, 0f, 40f, 21f, 20f, 21f); poly(0f, 21f, 20f, 21f, 20f, 46f, 0f, 46f) }
-                }
-            }
-            drawPath(outline, Color(0x80FFFFFF), style = Stroke(1.6f, join = StrokeJoin.Round))
+fun <T> load(vararg keys: Any?, block: suspend () -> T): State<Result<T>?> = produceState<Result<T>?>(null, *keys) {
+    value = try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { value?.takeIf { it.isSuccess } ?: Result.failure(e) }
+}
+
+/** The team's own logo, or nothing when it has none. */
+@Composable
+fun Logo(id: String, modifier: Modifier) {
+    val looks = LocalLooks.current
+    val url = looks.url(id)
+    if (url == null) Spacer(modifier)
+    else AsyncImage(url, null, modifier, onError = { if (it.result.throwable is HttpException) looks.markDead(url) }, contentScale = ContentScale.Fit)
+}
+
+/** A logo on a white disc, so a dark or same-colored one still shows. Tournament artwork keeps its own background. */
+@Composable
+fun Disc(id: String, size: Dp, modifier: Modifier = Modifier) {
+    val looks = LocalLooks.current
+    when {
+        id.startsWith("chess:") -> if (looks.url(id) != null) Logo(id, modifier.size(size * 1.5f, size * .75f).clip(RoundedCornerShape(size / 9)))
+        looks.url(id) == null -> Spacer(modifier.size(size))
+        // Formula 1 logos are wide, so a small disc would leave them unreadable.
+        id.startsWith("f1:") && size < 50.dp -> Box(modifier.size(size * 1.6f, size).background(Color.White, RoundedCornerShape(size / 4)), Alignment.Center) {
+            Logo(id, Modifier.size(size * 1.35f, size * .8f))
         }
+        else -> Box(modifier.size(size).background(Color.White, CircleShape), Alignment.Center) { Logo(id, Modifier.size(size * .7f)) }
     }
 }
 
+/** Large condensed text that shrinks, then wraps, to fit its width. */
 @Composable
-fun Shields(e: Event, width: Dp) = when {
-    e.home != null && e.away != null -> Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Shield(e.home.id, width); Shield(e.away.id, width)
-    }
-    else -> Shield(if (e.sport == Sport.F1) "f1" else e.id, width)
-}
-
-@Composable
-fun Star(on: Boolean, name: String, tint: Color, toggle: () -> Unit) {
-    Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Checkbox, onClick = toggle)
-            .semantics { contentDescription = if (on) "Unfollow $name" else "Follow $name" },
-        contentAlignment = Alignment.Center,
-    ) { StarShape(on, tint, 20.dp) }
-}
-
-@Composable
-fun StarShape(filled: Boolean, tint: Color, size: Dp) = Canvas(Modifier.size(size)) {
-    val c = center
-    val path = Path().apply {
-        for (i in 0 until 10) {
-            val r = this@Canvas.size.minDimension / 2 * if (i % 2 == 0) 1f else 0.45f
-            val a = Math.toRadians(-90.0 + 36 * i)
-            val p = Offset(c.x + (r * cos(a)).toFloat(), c.y + 1f + (r * sin(a)).toFloat())
-            if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+fun Big(text: String, max: Int, modifier: Modifier = Modifier, lines: Int = 1, align: TextAlign = TextAlign.Start) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val width = constraints.maxWidth
+        val words = text.split(" ")
+        val style = remember(text, max, lines, width) {
+            fun at(size: Int) = Condensed.copy(fontSize = size.sp, lineHeight = (size * .95f).sp, textAlign = align)
+            fun fits(s: TextStyle, n: Int) = words.all { measurer.measure(it, s, softWrap = false, maxLines = 1).size.width <= width } &&
+                !measurer.measure(text, s, maxLines = n, constraints = Constraints(maxWidth = width)).hasVisualOverflow
+            (max downTo (if (lines > 1) max * 7 / 10 else 18) step 2).firstOrNull { fits(at(it), 1) }?.let(::at)
+                ?: (max * 9 / 10 downTo 18 step 2).firstOrNull { fits(at(it), lines) }?.let(::at) ?: at(18)
         }
-        close()
-    }
-    if (filled) drawPath(path, tint) else drawPath(path, tint, style = Stroke(1.6.dp.toPx(), join = StrokeJoin.Round))
-}
-
-@Composable
-fun Header(title: String, sub: String? = null, color: Color = LocalPalette.current.ink, back: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp)) {
-        if (back != null) Text(
-            "Back", Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = back).padding(vertical = 12.dp).padding(end = 16.dp),
-            color = LocalPalette.current.dim, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-        )
-        Text(title, color = color, fontSize = 33.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.9).sp)
-        if (sub != null) Text(sub, Modifier.padding(top = 4.dp), color = if (color == LocalPalette.current.ink) LocalPalette.current.dim else color.copy(alpha = .8f), fontSize = 15.sp)
+        Text(text, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** [Big], with room to wrap onto [lines] lines when a name is long. */
 @Composable
-fun Section(title: String, trailing: @Composable () -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom,
+fun BigFit(text: String, max: Int, lines: Int) = Big(text, max, Modifier.fillMaxWidth(), if (' ' in text) lines else 1)
+
+/** A single line of condensed text at a fixed size, for rows. */
+@Composable
+fun Cond(text: String, size: Int, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start, lines: Int = 1) =
+    Text(text, modifier, style = Condensed.copy(fontSize = size.sp, lineHeight = (size * 1.05f).sp), textAlign = align, maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+@Composable
+fun faint(alpha: Float = .24f) = LocalContentColor.current.copy(alpha = alpha)
+
+@Composable
+fun Rule(modifier: Modifier = Modifier) = Spacer(modifier.fillMaxWidth().height(2.dp).background(faint()))
+
+@Composable
+fun TopBar(back: () -> Unit, end: @Composable RowScope.() -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    Text(title, Modifier.weight(1f), color = LocalPalette.current.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    trailing()
+    IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+    Spacer(Modifier.weight(1f))
+    end()
 }
 
-/** A ruled line in a list on the plain surface. */
 @Composable
-fun Line(onClick: (() -> Unit)? = null, end: Dp = 22.dp, content: @Composable RowScope.() -> Unit) {
-    val p = LocalPalette.current
+fun TextAction(text: String, onClick: () -> Unit) = Box(
+    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp), Alignment.Center,
+) { Text(text, fontWeight = FontWeight.Bold) }
+
+@Composable
+fun FollowAction(model: CrestModel, team: Team) = TextAction(if (model.prefs.isFollowed(team.id)) "Unfollow" else "Follow") { model.toggle(team) }
+
+/** A ruled, tappable row inside the page margins. */
+@Composable
+fun Line(onClick: (() -> Unit)? = null, rule: Boolean = true, height: Dp = 56.dp, content: @Composable RowScope.() -> Unit) =
     Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
-        Spacer(Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(1.dp).background(p.line))
+        if (rule) Rule(Modifier.padding(horizontal = Edge))
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 22.dp, end = end, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().heightIn(min = height).padding(horizontal = Edge, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) { content() }
     }
-}
+
+@Composable
+fun Section(title: String, trailing: @Composable RowScope.() -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().padding(start = Edge, end = Edge, top = 26.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+) { Cond(title, 30, Modifier.weight(1f)); trailing() }
 
 @Composable
 fun Num(text: String, width: Dp = 40.dp, bold: Boolean = false, small: Boolean = false) = Text(
-    text, Modifier.width(width), style = androidx.compose.material3.LocalTextStyle.current.merge(Figures), textAlign = TextAlign.End,
-    color = if (bold) LocalPalette.current.ink else LocalPalette.current.dim, fontSize = if (small) 13.sp else 15.sp,
-    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false,
+    text, Modifier.width(width), style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End,
+    color = if (bold) LocalContentColor.current else faint(.78f), fontSize = if (small) 14.sp else 16.sp,
+    fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false,
 )
 
 @Composable
 fun Chips(labels: List<String>, selected: Int, modifier: Modifier = Modifier, pick: (Int) -> Unit) {
-    val p = LocalPalette.current
+    val ink = LocalContentColor.current
     LazyRow(
         modifier.fillMaxWidth(), rememberLazyListState((selected - 1).coerceAtLeast(0)),
-        contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         itemsIndexed(labels) { i, label ->
-            Box(
-                Modifier.heightIn(min = 48.dp).clickable(role = Role.Tab, onClick = { pick(i) }), contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Tab) { pick(i) }.semantics { this.selected = i == selected }, Alignment.Center) {
                 Text(
-                    label, Modifier.clip(CircleShape).background(if (i == selected) p.ink else p.raised).padding(horizontal = 14.dp, vertical = 8.dp),
-                    color = if (i == selected) p.surface else p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    label, Modifier.clip(CircleShape).background(if (i == selected) ink else ink.copy(alpha = .14f)).padding(horizontal = 14.dp, vertical = 7.dp),
+                    color = if (i == selected) LocalGround.current else ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                 )
             }
         }
@@ -180,19 +193,16 @@ fun Chips(labels: List<String>, selected: Int, modifier: Modifier = Modifier, pi
 }
 
 @Composable
-fun Note(text: String, action: String? = null, onClick: () -> Unit = {}) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.padding(horizontal = 22.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.raised)
-            .then(if (action != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(text, Modifier.weight(1f), color = p.ink, fontSize = 15.sp)
-        if (action != null) Text(action, color = p.first, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-    }
+fun Note(text: String, action: String? = null, onClick: () -> Unit = {}) = Row(
+    Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(faint(.12f))
+        .then(if (action != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(16.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Text(text, Modifier.weight(1f), fontSize = 16.sp)
+    if (action != null) Text(action, fontWeight = FontWeight.Bold)
 }
 
-/** What to say when a sport has nothing to show, or null when nothing is wrong. */
+/** What to say when a sport has nothing to show, or nothing when all is well. */
 @Composable
 fun SportNotice(sport: Sport, error: String?, openSettings: () -> Unit) = when (error) {
     null -> Unit
@@ -204,54 +214,64 @@ fun SportNotice(sport: Sport, error: String?, openSettings: () -> Unit) = when (
     else -> Note("${sport.label} did not refresh. $error")
 }
 
-/** One moment on the timeline, painted with the sky at its hour and blended into its neighbors. */
+/** A bar as long as its share of the leader's points. The [mine] row is filled with the ink color. */
 @Composable
-fun SkyRow(above: Color, sky: Color, below: Color, minHeight: Dp = 74.dp, onClick: (() -> Unit)? = null, content: @Composable RowScope.(Color) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to lerp(above, sky, .5f), .3f to sky, .7f to sky, 1f to lerp(sky, below, .5f)))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = minHeight).padding(horizontal = 20.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) { content(Sky.ink(sky)) }
-}
-
-@Composable
-fun TimeCell(top: String?, time: String, ink: Color) = Column(Modifier.width(70.dp), horizontalAlignment = Alignment.End) {
-    if (top != null) Text(top, color = ink, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
-    Text(time, color = ink, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-}
-
-@Composable
-fun EventText(e: Event, ink: Color, modifier: Modifier = Modifier, strong: Boolean = true, more: Int = 0) = Column(modifier) {
-    Text(
-        e.heading, color = ink, fontSize = if (strong) 17.sp else 16.sp, lineHeight = 21.sp,
-        fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium, letterSpacing = (-0.2).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-    )
-    val detail = if (more > 0) "${e.league}, and $more more" else e.detail
-    if (detail.isNotEmpty()) Text(detail, Modifier.padding(top = 1.dp), color = ink.copy(alpha = .86f), fontSize = 13.5.sp, lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
-}
-
-data class Moment(val at: Instant, val event: Event? = null, val title: String = "", val detail: String = "", val showDate: Boolean = false)
-
-/** A block of sky rows for screens outside the home timeline. */
-@Composable
-fun SkyBlock(moments: List<Moment>, followed: (Event) -> Boolean = { false }, open: ((Event) -> Unit)? = null) = Column {
-    val skies = moments.map { Sky.at(it.at) }
-    moments.forEachIndexed { i, m ->
-        SkyRow(
-            skies.getOrElse(i - 1) { skies[i] }, skies[i], skies.getOrElse(i + 1) { skies[i] }, 62.dp,
-            if (open != null && m.event != null) { { open(m.event) } } else null,
-        ) { ink ->
-            TimeCell(m.at.day().shortWeekday(), if (m.event?.phase == Phase.Live) "Live" else m.at.clock(), ink)
-            if (m.event != null) {
-                if (m.event.home != null) Shields(m.event, 22.dp)
-                EventText(m.event, ink, Modifier.weight(1f), followed(m.event))
-                if (followed(m.event)) StarShape(true, if (ink == Color.White) Lamp else ink, 14.dp)
-            } else Column(Modifier.weight(1f)) {
-                Text(m.title, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(m.detail, color = ink.copy(alpha = .86f), fontSize = 13.5.sp)
+fun BarRow(team: Team, name: String, value: String, share: Float, mine: Boolean, onClick: () -> Unit) {
+    val ink = LocalContentColor.current
+    Box(Modifier.padding(bottom = 4.dp).fillMaxWidth().height(56.dp).clickable(onClick = onClick)) {
+        Spacer(Modifier.fillMaxHeight().fillMaxWidth(if (mine) 1f else share.coerceIn(0f, 1f)).background(if (mine) ink else ink.copy(alpha = .17f)))
+        Row(Modifier.fillMaxHeight().padding(horizontal = Edge), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides if (mine) LocalGround.current else ink) {
+                Disc(team.id, 38.dp)
+                Cond(name, 34, Modifier.weight(1f))
+                Cond(value, 38)
             }
         }
     }
+}
+
+/** A team you follow and what it does next, for the top of a sport's page. */
+@Composable
+fun NextRow(model: CrestModel, team: Team) {
+    val events = model.eventsFor(team.id)
+    val next = events.firstOrNull { it.phase == Phase.Live } ?: Blocks.next(events, model.now)
+    Line({ model.openTeam(team) }, height = 88.dp) {
+        val chess = team.id.startsWith("chess:")
+        Disc(team.id, 64.dp)
+        Column(Modifier.weight(1f)) {
+            Cond(Blocks.shortName(team), if (chess) 25 else 38, lines = if (chess) 2 else 1)
+            Text(if (next == null) "Nothing scheduled yet" else if (next.sport == Sport.Chess) next.detail else Blocks.opponent(team.id, next), Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (next != null) When(next, model)
+    }
+}
+
+/** "Live", or the day over the time. */
+@Composable
+fun When(e: Event, model: CrestModel) {
+    val at = when (e.phase) {
+        Phase.Live -> "Live"
+        Phase.Done -> e.start.day().relative()
+        Phase.Upcoming -> e.start.moment(model.now).let { if (it.startsWith("In ")) it else it.replaceFirst(" ", "\n") }
+    }
+    Text(at, textAlign = TextAlign.End, fontWeight = if (e.phase == Phase.Live) FontWeight.Bold else FontWeight.Medium)
+}
+
+/** Both logos side by side, or no gap when neither side has one. */
+@Composable
+fun Pair(home: String, away: String) {
+    val looks = LocalLooks.current
+    if (looks.url(home) != null || looks.url(away) != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { Disc(home, 38.dp); Disc(away, 38.dp) }
+}
+
+/** One match in a list. */
+@Composable
+fun EventRow(e: Event, model: CrestModel) = Line({ model.openEvent(e) }, height = 76.dp) {
+    if (e.home != null && e.away != null) Pair(e.home.id, e.away.id) else if (e.sport == Sport.Chess) Disc(e.id, 60.dp)
+    Column(Modifier.weight(1f)) {
+        Cond(if (e.sport == Sport.Chess) Chess.nameParts(e.title).first else e.heading, 25, lines = 2)
+        val under = when { e.sport == Sport.Cricket && e.phase != Phase.Upcoming -> e.status; e.detail == e.league && e.sport == Sport.Football -> ""; e.sport == Sport.Chess -> listOf(Chess.nameParts(e.title).second, e.detail).filter { it.isNotEmpty() }.joinToString(", "); else -> e.detail }
+        if (under.isNotEmpty()) Text(under, Modifier.padding(top = 3.dp), fontSize = 15.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    When(e, model)
 }

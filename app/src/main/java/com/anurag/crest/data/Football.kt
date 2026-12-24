@@ -24,12 +24,16 @@ enum class League(val code: String, val label: String) {
     Eredivisie("DED", "Eredivisie"),
     PrimeiraLiga("PPL", "Primeira Liga"),
     Championship("ELC", "Championship"),
-    Brasileirao("BSA", "Brasileirão"),
+    Brasileirao("BSA", "Brasileirão");
+
+    /** The name its matches carry. */
+    val matches get() = if (this == ChampionsLeague) "UEFA Champions League" else label
 }
 
 class Football(private val net: Net, private val key: () -> String) {
     private val api = "https://api.football-data.org/v4"
-    private suspend fun get(path: String, ttl: Duration) = net.text("$api$path", ttl, mapOf("X-Auth-Token" to key()))
+    private suspend fun get(path: String, ttl: Duration, cacheKey: String = "$api$path") =
+        net.text("$api$path", ttl, mapOf("X-Auth-Token" to key()), cacheKey)
 
     /** Yesterday to five days out. The API allows a ten-day window. */
     suspend fun matches(live: Boolean): List<Event> {
@@ -37,6 +41,13 @@ class Football(private val net: Net, private val key: () -> String) {
         return parseMatches(
             get("/matches?dateFrom=${today.minusDays(2)}&dateTo=${today.plusDays(6)}", Duration.ofMinutes(if (live) 1 else 15))
         )
+    }
+
+    /** A club's own season, for its last result and for fixtures further out than [matches] reaches. */
+    suspend fun clubMatches(teamId: String): List<Event> {
+        val today = LocalDate.now(ZoneOffset.UTC)
+        val id = teamId.removePrefix("football:")
+        return parseMatches(get("/teams/$id/matches?dateFrom=${today.minusDays(45)}&dateTo=${today.plusDays(75)}", Duration.ofHours(3), "club/$id"))
     }
 
     suspend fun table(league: League) = parseTable(get("/competitions/${league.code}/standings", Duration.ofMinutes(30)))
@@ -47,12 +58,12 @@ class Football(private val net: Net, private val key: () -> String) {
         parseClubs(get("/competitions/${league.code}/teams", Duration.ofDays(14)))
 
     companion object {
-        /** Shown on the home timeline without being followed. The rest stay one tap away in the football tab. */
+        /** Listed without being followed. */
         private val headline = listOf("Premier League", "UEFA Champions League", "FIFA World Cup", "European Championship")
 
         private fun team(o: JSONObject): Team? {
             val name = o.text("shortName") ?: o.text("name") ?: return null
-            return Team("football:" + o.optInt("id"), name)
+            return Team("football:" + o.optInt("id"), if (name == "Brighton Hove") "Brighton" else name, o.text("crest"))
         }
 
         fun parseMatches(json: String): List<Event> {
@@ -89,7 +100,8 @@ class Football(private val net: Net, private val key: () -> String) {
         fun parseTable(json: String): Table {
             val o = JSONObject(json)
             val groups = o.objects("standings").filter { it.optString("type") == "TOTAL" }.map { s ->
-                s.text("group") to s.objects("table").mapNotNull { r ->
+                // Outside group stages this field holds a filler such as "Matchday".
+                s.text("group")?.takeIf { it.startsWith("Group", ignoreCase = true) } to s.objects("table").mapNotNull { r ->
                     TableRow(
                         r.optInt("position"), team(r.getJSONObject("team")) ?: return@mapNotNull null,
                         r.optInt("playedGames"), r.optInt("goalDifference"), r.optInt("points"),

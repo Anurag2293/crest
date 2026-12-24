@@ -75,12 +75,25 @@ class SourcesTest {
         assertEquals("football:58", list[1].home?.id)
     }
 
+    @Test fun `football table drops filler group names but keeps real groups`() {
+        fun table(group: String) = Football.parseTable("""{"season":{"currentMatchday":17},"standings":[{"type":"TOTAL","group":"$group","table":[
+          {"position":1,"team":{"id":57,"name":"Arsenal FC","shortName":"Arsenal"},"playedGames":16,"goalDifference":14,"points":37}]}]}""")
+        assertNull(table("Matchday").groups.single().first)
+        assertEquals("Group A", table("Group A").groups.single().first)
+        assertEquals("Arsenal", table("Matchday").groups.single().second.single().team.name)
+    }
+
     @Test fun `cricket scores and a rejected key`() {
         val list = Cricket.parseScores("""{"status":"success","data":[
           {"id":"a","dateTimeGMT":"2026-12-24T13:30:00","matchType":"t20","status":"India need 74 runs","ms":"live",
            "t1":"India [IND]","t2":"Sri Lanka [SL]","t1s":"94/2 (11.3)","t2s":"167/6 (20)","series":"Sri Lanka tour of India"},
           {"id":"b","dateTimeGMT":"2026-12-26T09:00:00","matchType":"t20","status":"Match not started","ms":"fixture",
-           "t1":"Kent [KENT]","t2":"Essex [ESS]","t1s":"","t2s":"","series":"County"}]}""")
+           "t1":"Kent [KENT]","t2":"Essex [ESS]","t1s":"","t2s":"","series":"County"},
+          {"id":"c","dateTimeGMT":"2026-12-27T03:30:00","matchType":"odi","status":"","ms":"fixture",
+           "t1":"Goa","t2":"Punjab","t1s":"","t2s":"","series":"Vijay Hazare Trophy"},
+          {"id":"d","dateTimeGMT":"2026-12-27T13:30:00","matchType":"t20","status":"","ms":"fixture",
+           "t1":"India [IND]","t2":"Sri Lanka [SL]","t1s":"","t2s":"","series":"Sri Lanka tour of India"}]}""")
+        assertEquals(listOf("One-day, Vijay Hazare Trophy", "T20I, Sri Lanka tour of India"), list.drop(2).map { it.detail })
         assertEquals("India vs Sri Lanka", list[0].heading)
         assertEquals("India 94/2 (11.3)\nSri Lanka 167/6 (20)\nIndia need 74 runs", list[0].detail)
         assertTrue(list[0].major); assertFalse(list[1].major)
@@ -92,9 +105,38 @@ class SourcesTest {
         assertFalse(Cricket.looksLikeKey("badkey"))
     }
 
-    @Test fun `club colors become a livery`() {
-        val l = Liveries.fromNames("football:57", "Red / White")!!
-        assertEquals(0xFFD81E2C to 0xFFF4F4F0, l.field to l.charge)
-        assertNull(Liveries.fromNames("x", null))
+    @Test fun `a cricket match with a result is finished even while the feed calls it live`() {
+        fun phase(status: String) = Cricket.parseScores("""{"status":"success","data":[{"id":"a","dateTimeGMT":"2026-12-24T13:30:00","matchType":"t20",
+          "status":"$status","ms":"live","t1":"India [IND]","t2":"Sri Lanka [SL]","t1s":"191/8 (20)","t2s":"161/7 (20)","series":"Tour"}]}""").single().phase
+        assertEquals(Phase.Done, phase("India won by 30 runs"))
+        assertEquals(Phase.Done, phase("Match drawn"))
+        assertEquals(Phase.Live, phase("Sri Lanka need 127 runs in 71 balls"))
+        assertEquals(Phase.Live, phase("India won the toss and chose to bat"))
+    }
+
+    @Test fun `club colors skip white, which logos sit on`() {
+        assertEquals(0xFFD81E2C, TeamColors.fromNames("Red / White"))
+        assertEquals(TeamColors.fromNames("Blue"), TeamColors.fromNames("White / Blue"))
+        assertNull(TeamColors.fromNames(null))
+        assertEquals(TeamColors.of("cricket:india"), TeamColors.of("cricket:india women"))
+    }
+
+    @Test fun `constructors name the article their logo comes from`() {
+        val teams = F1.parseConstructors(file("f1_constructors.json")).mapNotNull { it.team }
+        assertEquals("wiki:Scuderia Ferrari", teams.first { it.id == "f1:ferrari" }.logo)
+        assertEquals("Haas", teams.first { it.id == "f1:haas" }.name)
+    }
+
+    @Test fun `logo lookup follows redirects back to the title that was asked for`() {
+        val found = Looks.parse("""{"query":{"redirects":[{"from":"Ireland national cricket team","to":"Ireland cricket team"}],
+          "pages":[{"title":"Ireland cricket team","thumbnail":{"source":"https://x/ireland.png"}},{"title":"Nowhere"}]}}""")
+        assertEquals("https://x/ireland.png", found["Ireland national cricket team"])
+        assertNull(found["Nowhere"])
+    }
+
+    @Test fun `tournament names shorten to a headline and a section`() {
+        assertEquals("World Rapid & Blitz" to "Rapid, Open", Chess.nameParts("FIDE World Rapid & Blitz Championships 2026, Rapid, Open"))
+        assertEquals("Hong Kong Open" to "Open", Chess.nameParts("Hong Kong International Open 2026 - Open"))
+        assertEquals("Chessfestival Groningen" to "Open A", Chess.nameParts("Chessfestival Groningen 2026, Open A"))
     }
 }

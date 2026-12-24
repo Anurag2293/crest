@@ -3,14 +3,18 @@ package com.anurag.crest.data
 import com.anurag.crest.Event
 import com.anurag.crest.Phase
 import com.anurag.crest.Sport
+import com.anurag.crest.Team
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
 
 data class Broadcast(
     val tourId: String, val name: String, val location: String?, val tier: Int,
-    val roundId: String, val roundName: String, val start: Instant?, val phase: Phase,
-) { val followId get() = "chess:$tourId" }
+    val roundId: String, val roundName: String, val start: Instant?, val phase: Phase, val image: String? = null,
+) {
+    val followId get() = "chess:$tourId"
+    val team get() = Team(followId, name, image)
+}
 
 data class Round(val id: String, val name: String, val start: Instant?, val phase: Phase)
 data class Side(val name: String, val title: String?, val rating: Int?)
@@ -40,6 +44,15 @@ class Chess(private val net: Net) {
         /** "Big Open 2026 | Rapid | Open | Boards 1-30" is a tournament plus its section. */
         fun shortName(name: String) = name.split("|").map { it.trim() }.filter { !it.startsWith("Boards") }.joinToString(", ")
 
+        private val clutter = Regex("""\b(FIDE|20\d\d|Championships?|International|Tournament)\b""")
+
+        /** A name short enough for a headline, and the section left over: "World Rapid & Blitz" and "Rapid, Open". */
+        fun nameParts(name: String): Pair<String, String> {
+            val parts = name.split(", ", " - ", ": ").map { it.trim() }
+            val short = clutter.replace(parts[0], "").replace(Regex(" +"), " ").trim()
+            return short.ifEmpty { parts[0] } to parts.drop(1).filter { it.isNotEmpty() }.joinToString(", ")
+        }
+
         fun parseTop(json: String): List<Broadcast> {
             val o = JSONObject(json)
             val past = o.optJSONObject("past")?.objects("currentPageResults").orEmpty()
@@ -48,7 +61,7 @@ class Chess(private val net: Net) {
                 val r = b.getJSONObject("round")
                 Broadcast(
                     t.getString("id"), shortName(t.getString("name")), t.optJSONObject("info")?.text("location"),
-                    t.optInt("tier"), r.getString("id"), r.getString("name"), r.instant("startsAt"), phase(r),
+                    t.optInt("tier"), r.getString("id"), r.getString("name"), r.instant("startsAt"), phase(r), t.text("image"),
                 )
             }.distinctBy { it.tourId }
         }
