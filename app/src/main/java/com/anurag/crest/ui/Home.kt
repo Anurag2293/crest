@@ -3,6 +3,7 @@ package com.anurag.crest.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,11 +92,11 @@ fun HomeTab(model: CrestModel) {
     val ink = Sky.ink(sky)
     val hour = now.atZone(zone).hour
     val list = rememberLazyListState()
-    // Open on "now", with finished events one scroll up. Settles again as the first sources arrive.
-    var placed by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(rows.indexOf(Entry.Now), model.firstLoad) {
-        if (!placed) { list.scrollToItem(rows.indexOf(Entry.Now)); if (!model.firstLoad) placed = true }
-    }
+    // Stay on "now", with finished events one scroll up, until the reader scrolls away.
+    var moved by rememberSaveable { mutableStateOf(false) }
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) moved = true }
+    LaunchedEffect(rows) { if (!moved) list.scrollToItem(rows.indexOf(Entry.Now)) }
 
     Column(Modifier.fillMaxSize().background(LocalPalette.current.surface)) {
         Column(Modifier.fillMaxWidth().background(sky)) {

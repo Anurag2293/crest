@@ -111,7 +111,6 @@ fun LocalDate.relative(today: LocalDate = LocalDate.now()): String = when (val n
     0L -> "Today"
     1L -> "Tomorrow"
     -1L -> "Yesterday"
-    in 2L..6L -> weekday()
-    in -6L..-2L -> "Last ${weekday()}"
+    in 2L..6L, in -6L..-2L -> weekday()
     else -> if (n > 0) "In $n days" else toString()
 }
