@@ -61,6 +61,19 @@ class SourcesTest {
         assertEquals(Triple(60, 63, 2), Triple(bumrah.balls, bumrah.runs, bumrah.wickets))
     }
 
+    @Test fun `a scorecard belongs to one match, not to every recent meeting of the two sides`() {
+        val odi = Cricket.parseCard("1529237", file("cricsheet_odi.json"))
+        fun match(day: java.time.LocalDate, india: String, lanka: String) = Cricket.parseScores("""{"status":"success","data":[
+          {"id":"a","dateTimeGMT":"${day}T08:00:00","matchType":"odi","status":"India won","ms":"result",
+           "t1":"India [IND]","t2":"Sri Lanka [SL]","t1s":"$india","t2s":"$lanka","series":"Tour"}]}""").single()
+        fun found(e: Event) = Cricket.cardFor(e, listOf(odi))
+        assertEquals(odi, found(match(odi.start, "314/1 (47.2)", "311/5 (50)")))
+        assertEquals(odi, found(match(odi.start.minusDays(1), "314/1 (47.2)", "311/5 (50)")))
+        assertEquals(odi, found(match(odi.start, "", "")))
+        assertNull(found(match(odi.start.plusDays(5), "191/8 (20)", "161/7 (20)")))
+        assertNull(found(match(odi.start.plusDays(1), "191/8 (20)", "161/7 (20)")))
+    }
+
     @Test fun `football matches keep scores only once play starts`() {
         val list = Football.parseMatches("""{"matches":[
           {"id":1,"utcDate":"2026-12-26T12:30:00Z","status":"TIMED","competition":{"name":"Premier League"},

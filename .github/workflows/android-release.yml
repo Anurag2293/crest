@@ -1,7 +1,8 @@
 name: Android release
 
-# A push to main publishes the app as a GitHub Release tagged android-v<versionName>
-# (title equal to the tag), which Obtainium tracks. A pull request that touches these
+# A push to main publishes the app as a full GitHub Release tagged android-v<versionName>
+# (title equal to the tag). Phones update from these releases, so each one needs a single
+# APK, the same signing key and a higher versionCode. A pull request that touches these
 # paths builds the same APK as a workflow artifact without publishing.
 on:
   push:
