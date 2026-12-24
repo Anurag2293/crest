@@ -86,11 +86,15 @@ class Cricket(private val net: Net, private val key: () -> String) {
                 val start = LocalDateTime.parse(m.getString("dateTimeGMT")).toInstant(ZoneOffset.UTC)
                 val phase = when (m.optString("ms")) { "live" -> Phase.Live; "result" -> Phase.Done; else -> Phase.Upcoming }
                 val series = m.text("series").orEmpty()
-                val kind = when (m.optString("matchType").lowercase()) {
-                    "test" -> "Test"; "odi" -> "ODI"; "t20" -> "T20"; "t20i" -> "T20I"; else -> ""
-                }
                 val scores = listOfNotNull(m.text("t1s")?.let { "${home.name} $it" }, m.text("t2s")?.let { "${away.name} $it" })
                 val national = nations.any { home.name.startsWith(it) } && nations.any { away.name.startsWith(it) }
+                // The feed calls every 50-over match an ODI and every long match a Test, domestic ones included.
+                val kind = when (m.optString("matchType").lowercase()) {
+                    "test" -> if (national) "Test" else "First-class"
+                    "odi" -> if (national) "ODI" else "One-day"
+                    "t20", "t20i" -> if (national) "T20I" else "T20"
+                    else -> ""
+                }
                 Event(
                     id = "cricket-match:" + m.getString("id"), sport = Sport.Cricket, start = start, phase = phase,
                     league = series.ifEmpty { "Cricket" }, home = home, away = away,

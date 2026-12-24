@@ -75,12 +75,25 @@ class SourcesTest {
         assertEquals("football:58", list[1].home?.id)
     }
 
+    @Test fun `football table drops filler group names but keeps real groups`() {
+        fun table(group: String) = Football.parseTable("""{"season":{"currentMatchday":17},"standings":[{"type":"TOTAL","group":"$group","table":[
+          {"position":1,"team":{"id":57,"name":"Arsenal FC","shortName":"Arsenal"},"playedGames":16,"goalDifference":14,"points":37}]}]}""")
+        assertNull(table("Matchday").groups.single().first)
+        assertEquals("Group A", table("Group A").groups.single().first)
+        assertEquals("Arsenal", table("Matchday").groups.single().second.single().team.name)
+    }
+
     @Test fun `cricket scores and a rejected key`() {
         val list = Cricket.parseScores("""{"status":"success","data":[
           {"id":"a","dateTimeGMT":"2026-12-24T13:30:00","matchType":"t20","status":"India need 74 runs","ms":"live",
            "t1":"India [IND]","t2":"Sri Lanka [SL]","t1s":"94/2 (11.3)","t2s":"167/6 (20)","series":"Sri Lanka tour of India"},
           {"id":"b","dateTimeGMT":"2026-12-26T09:00:00","matchType":"t20","status":"Match not started","ms":"fixture",
-           "t1":"Kent [KENT]","t2":"Essex [ESS]","t1s":"","t2s":"","series":"County"}]}""")
+           "t1":"Kent [KENT]","t2":"Essex [ESS]","t1s":"","t2s":"","series":"County"},
+          {"id":"c","dateTimeGMT":"2026-12-27T03:30:00","matchType":"odi","status":"","ms":"fixture",
+           "t1":"Goa","t2":"Punjab","t1s":"","t2s":"","series":"Vijay Hazare Trophy"},
+          {"id":"d","dateTimeGMT":"2026-12-27T13:30:00","matchType":"t20","status":"","ms":"fixture",
+           "t1":"India [IND]","t2":"Sri Lanka [SL]","t1s":"","t2s":"","series":"Sri Lanka tour of India"}]}""")
+        assertEquals(listOf("One-day, Vijay Hazare Trophy", "T20I, Sri Lanka tour of India"), list.drop(2).map { it.detail })
         assertEquals("India vs Sri Lanka", list[0].heading)
         assertEquals("India 94/2 (11.3)\nSri Lanka 167/6 (20)\nIndia need 74 runs", list[0].detail)
         assertTrue(list[0].major); assertFalse(list[1].major)

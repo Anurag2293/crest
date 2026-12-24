@@ -89,7 +89,8 @@ class Football(private val net: Net, private val key: () -> String) {
         fun parseTable(json: String): Table {
             val o = JSONObject(json)
             val groups = o.objects("standings").filter { it.optString("type") == "TOTAL" }.map { s ->
-                s.text("group") to s.objects("table").mapNotNull { r ->
+                // Outside group stages this field holds a filler such as "Matchday".
+                s.text("group")?.takeIf { it.startsWith("Group", ignoreCase = true) } to s.objects("table").mapNotNull { r ->
                     TableRow(
                         r.optInt("position"), team(r.getJSONObject("team")) ?: return@mapNotNull null,
                         r.optInt("playedGames"), r.optInt("goalDifference"), r.optInt("points"),
