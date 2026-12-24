@@ -52,6 +52,7 @@ import com.anurag.crest.NEEDS_KEY
 import com.anurag.crest.Pattern
 import com.anurag.crest.Phase
 import com.anurag.crest.Sport
+import com.anurag.crest.data.KEY_REJECTED
 import java.time.Instant
 import kotlin.math.cos
 import kotlin.math.sin
@@ -199,7 +200,7 @@ fun SportNotice(sport: Sport, error: String?, openSettings: () -> Unit) = when (
         if (sport == Sport.Football) "Football needs a free key from football-data.org." else "Live cricket needs a free key from CricketData.",
         "Add key", openSettings,
     )
-    "The key was not accepted." -> Note("Your ${sport.label.lowercase()} key was not accepted.", "Check key", openSettings)
+    KEY_REJECTED -> Note("Your ${sport.label.lowercase()} key was not accepted.", "Check key", openSettings)
     else -> Note("${sport.label} did not refresh. $error")
 }
 

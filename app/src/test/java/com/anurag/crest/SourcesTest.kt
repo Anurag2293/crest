@@ -84,8 +84,12 @@ class SourcesTest {
         assertEquals("India vs Sri Lanka", list[0].heading)
         assertEquals("India 94/2 (11.3)\nSri Lanka 167/6 (20)\nIndia need 74 runs", list[0].detail)
         assertTrue(list[0].major); assertFalse(list[1].major)
-        val e = assertThrows(IOException::class.java) { Cricket.parseScores("""{"status":"failure","reason":"Invalid API Key"}""") }
-        assertEquals("The key was not accepted.", e.message)
+        for (reason in listOf("Invalid API Key", "Subscription invalid")) {
+            val e = assertThrows(IOException::class.java) { Cricket.parseScores("""{"status":"failure","reason":"$reason"}""") }
+            assertEquals("The key was not accepted.", e.message)
+        }
+        assertTrue(Cricket.looksLikeKey("00000000-0000-0000-0000-000000000000"))
+        assertFalse(Cricket.looksLikeKey("badkey"))
     }
 
     @Test fun `club colors become a livery`() {

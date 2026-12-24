@@ -14,6 +14,8 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
+const val KEY_REJECTED = "The key was not accepted."
+
 class HttpError(val code: Int, message: String) : IOException(message)
 
 /** HTTP GET with a disk cache. A failed refresh falls back to the last good copy. */
@@ -90,7 +92,10 @@ class Net(private val dir: File) {
                 host.blockedUntil = System.currentTimeMillis() + wait * 1000
                 throw HttpError(429, "Too many requests. Try again in a minute.")
             }
-            if (code == 401 || code == 403) throw HttpError(code, "The key was not accepted.")
+            // football-data.org answers 400, not 401, to a bad key.
+            val badKey = code == 401 || code == 403 ||
+                (code == 400 && "token is invalid" in c.errorStream?.use { String(it.readBytes()) }.orEmpty())
+            if (badKey) throw HttpError(code, KEY_REJECTED)
             if (code !in 200..299) throw HttpError(code, "The server answered with error $code.")
             return c.inputStream.use { it.readBytes() }
         } catch (e: UnknownHostException) {

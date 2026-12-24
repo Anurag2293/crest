@@ -12,6 +12,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.UUID
 import java.util.zip.ZipInputStream
 
 data class Batter(val name: String, val runs: Int, val balls: Int, val fours: Int, val sixes: Int, val out: String?)
@@ -38,6 +39,8 @@ class Cricket(private val net: Net, private val key: () -> String) {
 
     /** One request returns every current match, so 100 a day covers several hours of live play. */
     suspend fun matches(live: Boolean): List<Event> {
+        // CricketData answers a malformed key with a server error, so catch it here.
+        if (!looksLikeKey(key())) throw IOException(KEY_REJECTED)
         val json = net.text(
             "https://api.cricapi.com/v1/cricScore?apikey=${key()}", Duration.ofMinutes(if (live) 5 else 30), cacheKey = cacheKey,
         )
@@ -68,11 +71,13 @@ class Cricket(private val net: Net, private val key: () -> String) {
             "South Africa", "Sri Lanka", "West Indies", "Zimbabwe",
         )
 
+        fun looksLikeKey(key: String) = runCatching { UUID.fromString(key) }.isSuccess
+
         fun parseScores(json: String): List<Event> {
             val o = JSONObject(json)
             if (o.optString("status") != "success") {
                 val reason = o.text("reason") ?: "CricketData sent no scores."
-                throw IOException(if ("Invalid" in reason) "The key was not accepted." else reason)
+                throw IOException(if (reason.contains("invalid", ignoreCase = true)) KEY_REJECTED else reason)
             }
             return o.objects("data").mapNotNull { m ->
                 val home = m.text("t1")?.let(::teamName) ?: return@mapNotNull null
