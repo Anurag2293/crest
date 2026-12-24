@@ -32,7 +32,7 @@ data class Scorecard(
 ) { val international get() = kind in listOf("Test", "ODI", "T20I") }
 
 fun overs(balls: Int) = if (balls % 6 == 0) "${balls / 6}" else "${balls / 6}.${balls % 6}"
-fun cricketTeam(name: String) = Team("cricket:" + name.trim().lowercase(), name.trim())
+fun cricketTeam(name: String, logo: String? = null) = Team("cricket:" + name.trim().lowercase(), name.trim(), logo)
 
 class Cricket(private val net: Net, private val key: () -> String) {
     private val cacheKey = "cricapi/cricScore"
@@ -61,7 +61,7 @@ class Cricket(private val net: Net, private val key: () -> String) {
     }
 
     companion object {
-        /** Franchise leagues shown on the home timeline next to internationals. */
+        /** Franchise leagues listed next to internationals. */
         private val majorLeagues = listOf(
             "Indian Premier League", "Big Bash League", "Pakistan Super League", "The Hundred", "SA20", "Women's Premier League",
             "Caribbean Premier League", "Major League Cricket", "International League T20",
@@ -70,6 +70,8 @@ class Cricket(private val net: Net, private val key: () -> String) {
             "Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
             "South Africa", "Sri Lanka", "West Indies", "Zimbabwe",
         )
+
+        private val over = Regex("""\b(won by|won the (super over|match)|match (drawn|tied|abandoned)|no result)\b""", RegexOption.IGNORE_CASE)
 
         fun looksLikeKey(key: String) = runCatching { UUID.fromString(key) }.isSuccess
 
@@ -80,11 +82,16 @@ class Cricket(private val net: Net, private val key: () -> String) {
                 throw IOException(if (reason.contains("invalid", ignoreCase = true)) KEY_REJECTED else reason)
             }
             return o.objects("data").mapNotNull { m ->
-                val home = m.text("t1")?.let(::teamName) ?: return@mapNotNull null
-                val away = m.text("t2")?.let(::teamName) ?: return@mapNotNull null
+                val home = m.text("t1")?.let { teamName(it, m.text("t1img")) } ?: return@mapNotNull null
+                val away = m.text("t2")?.let { teamName(it, m.text("t2img")) } ?: return@mapNotNull null
                 if (home.name == "Tbc" || away.name == "Tbc") return@mapNotNull null
                 val start = LocalDateTime.parse(m.getString("dateTimeGMT")).toInstant(ZoneOffset.UTC)
-                val phase = when (m.optString("ms")) { "live" -> Phase.Live; "result" -> Phase.Done; else -> Phase.Upcoming }
+                val phase = when (m.optString("ms")) {
+                    // The feed can call a match live well after its status gives the result.
+                    "live" -> if (over.containsMatchIn(m.optString("status"))) Phase.Done else Phase.Live
+                    "result" -> Phase.Done
+                    else -> Phase.Upcoming
+                }
                 val series = m.text("series").orEmpty()
                 val scores = listOfNotNull(m.text("t1s")?.let { "${home.name} $it" }, m.text("t2s")?.let { "${away.name} $it" })
                 val national = nations.any { home.name.startsWith(it) } && nations.any { away.name.startsWith(it) }
@@ -100,13 +107,14 @@ class Cricket(private val net: Net, private val key: () -> String) {
                     league = series.ifEmpty { "Cricket" }, home = home, away = away,
                     detail = if (phase == Phase.Upcoming) listOf(kind, series).filter { it.isNotEmpty() }.joinToString(", ")
                     else (scores + listOfNotNull(m.text("status"))).joinToString("\n"),
+                    homeScore = m.text("t1s"), awayScore = m.text("t2s"), status = m.text("status").orEmpty().takeIf { phase != Phase.Upcoming }.orEmpty(),
                     major = national || majorLeagues.any { it in series },
                 )
             }.sortedBy { it.start }
         }
 
         /** "India [IND]" becomes India. */
-        private fun teamName(raw: String) = cricketTeam(raw.substringBefore(" ["))
+        private fun teamName(raw: String, image: String?) = cricketTeam(raw.substringBefore(" ["), image?.replace("w=48", "w=512"))
 
         fun readZip(zip: ByteArray): List<Scorecard> {
             val cards = mutableListOf<Scorecard>()
