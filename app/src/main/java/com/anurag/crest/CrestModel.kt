@@ -26,10 +26,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
-import kotlin.math.abs
 
 sealed interface Route {
     data object Home : Route
@@ -178,14 +175,7 @@ class CrestModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Cricsheet publishes full scorecards a few days late; this finds the one for a finished match. */
-    fun cardFor(e: Event): Scorecard? {
-        val teams = setOf(e.home?.name?.lowercase(), e.away?.name?.lowercase())
-        val start = e.start.atZone(ZoneOffset.UTC).toLocalDate()
-        return cards.firstOrNull { c ->
-            c.teams.map { (it + if (c.women) " women" else "").lowercase() }.toSet() == teams && near(c.date, start)
-        }
-    }
-    private fun near(a: LocalDate, b: LocalDate) = abs(a.toEpochDay() - b.toEpochDay()) <= 5
+    fun cardFor(e: Event): Scorecard? = Cricket.cardFor(e, cards)
 
     fun openEvent(e: Event) {
         when (e.sport) {

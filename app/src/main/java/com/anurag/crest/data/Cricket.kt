@@ -14,6 +14,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import kotlin.math.abs
 
 data class Batter(val name: String, val runs: Int, val balls: Int, val fours: Int, val sixes: Int, val out: String?)
 data class Bowler(val name: String, val balls: Int, val runs: Int, val wickets: Int)
@@ -27,7 +28,10 @@ data class Innings(
     val overs get() = overs(balls)
 }
 data class Scorecard(
-    val id: String, val date: LocalDate, val competition: String, val kind: String, val women: Boolean, val venue: String,
+    val id: String,
+    /** First and last day of play. */
+    val start: LocalDate, val date: LocalDate,
+    val competition: String, val kind: String, val women: Boolean, val venue: String,
     val teams: List<String>, val result: String, val innings: List<Innings>,
 ) { val international get() = kind in listOf("Test", "ODI", "T20I") }
 
@@ -116,6 +120,23 @@ class Cricket(private val net: Net, private val key: () -> String) {
         /** "India [IND]" becomes India. */
         private fun teamName(raw: String, image: String?) = cricketTeam(raw.substringBefore(" ["), image?.replace("w=48", "w=512"))
 
+        /**
+         * The scorecard of this very match. The same sides often meet again within days, so the day and the scores must both fit.
+         * Cricsheet dates are local to the ground and the feed's are UTC, which can put them a day apart.
+         */
+        fun cardFor(e: Event, cards: List<Scorecard>): Scorecard? {
+            val day = e.start.atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+            fun gap(c: Scorecard) = abs(c.start.toEpochDay() - day)
+            return cards.filter { c ->
+                val teams = c.teams.associateBy { cricketTeam(it + if (c.women) " women" else "").id }
+                teams.keys == e.follows && gap(c) <= 1 && teams.all { (id, name) ->
+                    val innings = c.innings.filter { it.team == name }
+                    val runs = e.scoreOf(id)?.takeWhile(Char::isDigit)?.toIntOrNull()
+                    runs == null || innings.size != 1 || innings[0].runs == runs
+                }
+            }.minByOrNull(::gap)
+        }
+
         fun readZip(zip: ByteArray): List<Scorecard> {
             val cards = mutableListOf<Scorecard>()
             ZipInputStream(ByteArrayInputStream(zip)).use { z ->
@@ -141,8 +162,9 @@ class Cricket(private val net: Net, private val key: () -> String) {
                 val city = info.text("city")
                 if (city == null || city in v) v else "$v, $city"
             }
+            val dates = info.getJSONArray("dates").strings().map(LocalDate::parse)
             return Scorecard(
-                id = id, date = LocalDate.parse(info.getJSONArray("dates").strings().last()),
+                id = id, start = dates.first(), date = dates.last(),
                 competition = event?.text("name")?.let { if (number > 0) "$it, match $number" else it } ?: kind,
                 kind = kind, women = info.optString("gender") == "female", venue = venue, teams = teams,
                 result = result(info.getJSONObject("outcome")),
