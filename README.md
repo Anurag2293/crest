@@ -8,12 +8,13 @@ Native Kotlin and Jetpack Compose, package `com.anurag.crest`, Android 10 and la
 
 ## Install
 
-In [Obtainium](https://github.com/ImranR98/Obtainium), add `https://github.com/Anurag2293/crest` and set:
+Download the APK from the [latest release](https://github.com/Anurag2293/crest/releases/latest) and open it on the phone.
 
-| Option | Value |
-|---|---|
-| Filter release titles by regex | `^android-v` |
-| Version string extraction regular expression | `android-v(.+)`, match group `1` |
+To keep it up to date with [Ferry](https://github.com/Anurag2293/mac-tools/tree/main/ferry), run this once on the Mac:
+
+```bash
+ferry apps add Anurag2293/crest
+```
 
 ## Data
 
